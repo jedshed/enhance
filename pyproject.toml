@@ -5,7 +5,7 @@ description = "Image enhancement project optimized for legacy hardware"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "numpy>=1.24.0,<2.0.0",   # Pins to a stable v1 release to avoid NumPy 2.0 breaking changes
-    "pillow>=10.0.0",         # Standard image processing
-    "scikit-image>=0.22.0",   # Math-heavy filtering without AVX requirements
+    "numpy>=1.24.0,<2.0.0",   # Safe, pre-compiled math engine before v2.0 breaking changes
+    "pillow>=10.0.0",         # Handles standard image file loading and saving
+    "scikit-image>=0.22.0",   # Provides the color conversion (RGB to LAB) and CLAHE algorithms
 ]

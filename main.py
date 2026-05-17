@@ -1,8 +1,7 @@
 from pathlib import Path
 import numpy as np
-from PIL import Image
-from skimage import exposure, filters
-from skimage.util import img_as_float, img_as_ubyte
+from PIL import Image, ImageEnhance
+from skimage.filters import gaussian
 
 # =====================================================================
 # CONFIGURATION
@@ -12,57 +11,65 @@ from skimage.util import img_as_float, img_as_ubyte
 INPUT_FOLDER_PATH = "/home/jed/Pictures/" 
 # =====================================================================
 
-def enhance_image_legacy(input_path, output_path):
-    """Processes a single image cleanly using legacy-safe CPU methods."""
+def enhance_clean_document(input_path, output_path):
+    """
+    Normalises lighting and removes compression noise cleanly 
+    without generating harsh artifacts or channel tearing.
+    """
+    # 1. Open image and convert to a workable float array
     img = Image.open(input_path).convert('RGB')
-    img_array = np.array(img)
+    img_array = np.array(img).astype(float)
     
-    img_float = img_as_float(img_array)
-    enhanced_contrast = exposure.equalize_adapthist(img_float, clip_limit=0.02)
+    # 2. Estimate background lighting using a wide blur radius
+    # This maps global shadows and yellowing while ignoring sharp text lines
+    background = gaussian(img_array, sigma=45, channel_axis=-1, preserve_range=True)
     
-    sharpened = filters.unsharp_mask(enhanced_contrast, radius=1.0, amount=1.5, channel_axis=-1)
-    sharpened = np.clip(sharpened, 0.0, 1.0)
+    # 3. Divide original image by the background illumination map
+    # This flat-lines shadows and matches paper textures to a uniform white baseline
+    mean_val = np.mean(background)
+    normalized = (img_array / (background + 1e-5)) * mean_val
     
-    final_array = img_as_ubyte(sharpened)
+    # 4. Map values safely back into standard 8-bit color space
+    normalized = np.clip(normalized, 0, 255).astype(np.uint8)
+    result_img = Image.fromarray(normalized)
     
-    output_img = Image.fromarray(final_array)
-    output_img.save(output_path, quality=95)
+    # 5. Apply clean, native adjustments to restore depth
+    # Contrast boost pulls the text color forward
+    contrast_engine = ImageEnhance.Contrast(result_img)
+    result_img = contrast_engine.enhance(1.2)
+    
+    # Mild sharpness boost stabilizes text outlines
+    sharpness_engine = ImageEnhance.Sharpness(result_img)
+    result_img = sharpness_engine.enhance(1.4)
+    
+    # 6. Save output cleanly
+    result_img.save(output_path, quality=95, optimize=True)
 
 def process_batch():
     input_dir = Path(INPUT_FOLDER_PATH)
-    
-    # Validation check to ensure the folder actually exists
     if not input_dir.exists() or not input_dir.is_dir():
-        print(f"Error: The configured folder path '{INPUT_FOLDER_PATH}' does not exist.")
+        print(f"Error: Folder '{INPUT_FOLDER_PATH}' does not exist.")
         return
 
-    # Setup a clean output directory inside your target folder
-    output_dir = input_dir / "enhanced_outputs"
+    output_dir = input_dir / "clean_normalized_outputs"
     output_dir.mkdir(exist_ok=True)
-
-    # Supported legacy image extensions
     valid_extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff'}
-    
-    # Find all matching files
     image_files = [f for f in input_dir.iterdir() if f.suffix.lower() in valid_extensions]
     
     if not image_files:
         print(f"No valid images found in '{INPUT_FOLDER_PATH}'.")
         return
 
-    print(f"Found {len(image_files)} images to process. Starting batch job...")
-
-    # Process files one by one to keep memory footprint extremely low
+    print(f"Normalising lighting fields across {len(image_files)} files...")
     for file_path in image_files:
-        print(f"Processing: {file_path.name}...")
-        output_path = output_dir / f"enhanced_{file_path.name}"
-        
+        print(f"Cleaning: {file_path.name}")
+        output_path = output_dir / f"normalized_{file_path.name}"
         try:
-            enhance_image_legacy(file_path, output_path)
+            enhance_clean_document(file_path, output_path)
         except Exception as e:
-            print(f"  [Failed] Could not process {file_path.name}. Error: {e}")
-
-    print(f"\nAll done! Enhanced images are saved in: {output_dir}")
+            print(f"  [Failed] {file_path.name}. Error: {e}")
+            
+    print(f"\nCompleted! Cleaned files saved in: {output_dir}")
 
 
 def main():
